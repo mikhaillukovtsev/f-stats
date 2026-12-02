@@ -321,13 +321,24 @@ async function loadFonbet(){
   const line=await getData("odds");
   const now=Date.now(), updated=Date.parse(line.updated);
   if(line.bookmaker!=="fonbet"||!(updated<=now&&now-updated<FONBET_MAX_AGE)||!Array.isArray(line.fixtures))return false;
+  const history=await getData("football-data").catch(()=>null);
+  const historyTime=Date.parse(history?.updated);
+  const hasHistory=historyTime<=now&&now-historyTime<2*DAY;
   const matches={}, teams={}, upcomingByComp={};
+  if(hasHistory){
+    for(const [id,name] of Object.entries(history.teams)){
+      teams[id]={id,name,color:`hsl(${hash(name)%360} 45% 40%)`,ini:initials(name)};
+    }
+    MATCHES=history.matches.map(m=>({id:m.id,comp:m.c,home:m.h,away:m.a,ko:Date.parse(m.t),
+      stats:{h:side(m.s.h),a:side(m.s.a)},done:true}));
+  }
   for(const f of line.fixtures){
     const ko=Date.parse(f.t);
     if(!Object.hasOwn(FONBET_COMPS,f.c)||!(ko>now)||!Number.isSafeInteger(f.fid)||!f.n1||!f.n2)continue;
     const id="fonbet-"+f.fid;
     if(matches[id])continue;
-    const home="fonbet-"+encodeURIComponent(f.n1), away="fonbet-"+encodeURIComponent(f.n2);
+    const home=(hasHistory&&history.links[f.fid+"-n1"])||"fonbet-"+encodeURIComponent(f.n1);
+    const away=(hasHistory&&history.links[f.fid+"-n2"])||"fonbet-"+encodeURIComponent(f.n2);
     for(const [key,name] of [[home,f.n1],[away,f.n2]]){
       teams[key]={id:key,name,color:`hsl(${hash(name)%360} 45% 40%)`,ini:initials(name)};
     }
@@ -337,11 +348,11 @@ async function loadFonbet(){
   }
   const order=Object.keys(FONBET_COMPS).filter(c=>upcomingByComp[c]);
   if(!order.length)return false;
-  for(const c of order)COMPS[c]={name:FONBET_COMPS[c],color:COLORS[c]};
+  for(const [c,name] of Object.entries(FONBET_COMPS))COMPS[c]={name,color:COLORS[c]};
   ORDER=order;
   TEAMS=teams;
   UPCOMING=upcomingByComp;
-  MBYID=matches;
+  MBYID={...Object.fromEntries(MATCHES.map(m=>[m.id,m])),...matches};
   ALL=Object.values(TEAMS).sort((a,b)=>a.name.localeCompare(b.name));
   UPDATED=line.updated;
   for(const c of order)openComps.add(c);
@@ -433,7 +444,7 @@ const CHEV='<svg class="chev" width="22" height="22" viewBox="0 0 24 24" fill="n
 
 function renderList(){
   const order=usingFonbet?ORDER.filter(c=>UPCOMING[c].some(m=>m.ko>Date.now())):ORDER;
-  main.innerHTML=(usingFonbet?'<p class="demo" role="status">Ближайшие матчи из линии Фонбета. Статистика FotMob временно недоступна.</p>':"")+order.map(c=>{
+  main.innerHTML=(usingFonbet?`<p class="demo" role="status">Календарь из линии Фонбета. ${MATCHES.length?"Статистика доступна для команд из базы Football-Data.co.uk.":"Статистика временно недоступна."}</p>`:"")+order.map(c=>{
     const open=openComps.has(c);const list=open?(usingFonbet?UPCOMING[c].filter(m=>m.ko>Date.now()).sort((a,b)=>a.ko-b.ko):upcoming(c)):[];
     return`<section class="comp${open?" open":""}" style="--c:${COMPS[c].color}">
       <button class="comp-head" data-toggle="${c}" aria-expanded="${open}"><span class="comp-name">${esc(COMPS[c].name)}</span>${CHEV}</button>
@@ -456,7 +467,7 @@ const has=(rows,f)=>vals(rows,f).length>0;
 function placeLine(comp,id){let s=standing(comp,id),pre="";if(!s&&TEAMS[id].league&&TEAMS[id].league!==comp){s=standing(TEAMS[id].league,id);pre=COMPS[TEAMS[id].league].name+": "}if(!s)return"";if(pre)return`${pre}${s.pos}-е место`;return`${s.pos}-е место, ${s.pts} ${plural(s.pts,"очко","очка","очков")}`}
 function renderMatch(id){
   const m=MBYID[id];if(!m){main.innerHTML='<p class="muted">Матч не найден.</p>';return}
-  if(usingFonbet){
+  if(usingFonbet&&!MATCHES.some(x=>x.home===m.home||x.away===m.home||x.home===m.away||x.away===m.away)){
     main.innerHTML=`<button class="back" data-back>${BACK}Назад</button>
       <div class="panel mhead"><div class="mmeta"><b>${esc(COMPS[m.comp].name)}</b><span>${dayStr(m.ko)}, ${timeStr(m.ko)}</span></div>
       <div class="mteams"><span class="mteam">${crest(m.home,1)}<span class="nm">${tname(m.home)}</span></span><span class="mvs">–</span><span class="mteam">${crest(m.away,1)}<span class="nm">${tname(m.away)}</span></span></div>
@@ -471,7 +482,7 @@ function renderMatch(id){
   const fav=favs.includes(m.id);
   main.innerHTML=`<button class="back" data-back>${BACK}Назад</button>
   <div class="panel mhead" style="--c:${C.color}">
-    <div class="mmeta"><b>${esc(C.name)}, ${esc(m.round)}</b><span>${dayStr(m.ko)}, ${timeStr(m.ko)}</span>${st==="live"?'<span class="live">идёт</span>':""}</div>
+    <div class="mmeta"><b>${esc(C.name)}${m.round?", "+esc(m.round):""}</b><span>${dayStr(m.ko)}${usingFonbet&&m.done?"":", "+timeStr(m.ko)}</span>${st==="live"?'<span class="live">идёт</span>':""}</div>
     <div class="mteams">
       <a class="mteam" href="#/team/${m.home}">${crest(m.home,1)}<span class="nm">${tname(m.home)}</span><small>${placeLine(m.comp,m.home)}</small></a>
       <span class="mvs">–</span>
@@ -483,7 +494,7 @@ function renderMatch(id){
     <div class="sec-head"><h2>Средние ${periodLbl()}</h2><div class="filter-row" style="margin:0">${seg("per",PERIODS,period)}${seg("mf",[["all","Все"],["home","Дома"],["away","В гостях"]],mFilter)}</div></div>
     <div class="cmp-head"><span>${tname(m.home)}</span><span>${tname(m.away)}</span></div>
     <div class="tbl-wrap"><table class="cmp">${rows}</table></div>
-    <p class="cmp-note">Учтено матчей: ${tname(m.home)} ${H.length}, ${tname(m.away)} ${A.length}.</p>
+    <p class="cmp-note">Учтено матчей: ${tname(m.home)} ${H.length}, ${tname(m.away)} ${A.length}.${usingFonbet?" Источник: Football-Data.co.uk.":""}</p>
   </div>
   <div class="panel">
     <h2>Личные встречи</h2>
@@ -588,26 +599,29 @@ function chartData(cfg,rows){
   return rows.filter(r=>cfg.get(r,h)!=null).map(r=>{const v=cfg.get(r,h);return{t:r.m.ko,v,tip:`<b>${dayStr(r.m.ko)}</b><br>${esc(compName(r.m))}<br>${r.home?"Дома":"В гостях"}: ${tname(r.oppId)}<br>Счёт ${r.gf}:${r.ga}<br><b>${esc(cfg.title)}${HALF_LBL[h]}: ${fv(cfg,v)}</b>`}});
 }
 function renderTeam(id){
-  if(usingFonbet){main.innerHTML='<p class="fav-empty">Статистика команды временно недоступна.</p>';return}
+  if(usingFonbet&&!MATCHES.some(m=>m.home===id||m.away===id)){main.innerHTML='<p class="fav-empty">Статистика команды временно недоступна.</p>';return}
   const t=TEAMS[id];if(!t){main.innerHTML='<p class="muted">Команда не найдена.</p>';return}
   if(curTeam!==id){curTeam=id;tFilter="all";for(const k in tHalf)delete tHalf[k];for(const k in tLine)delete tLine[k]}
   const rows=teamRows(id,tFilter);
   const w=rows.filter(r=>r.res==="w").length,d=rows.filter(r=>r.res==="d").length,l=rows.length-w-d;
   const last5=rows.slice(-5);const RL={w:"В",d:"Н",l:"П"};
   const comps=[...new Set(teamRows(id,"all").map(r=>r.m.comp))].map(c=>COMPS[c].name);
-  const c=CHARTS.find(x=>x.key===tMetric);
+  const allRows=teamRows(id,"all");
+  const metrics=usingFonbet?CHARTS.filter(x=>allRows.some(r=>x.get(r,"m")!=null)):CHARTS;
+  const c=metrics.find(x=>x.key===tMetric)||metrics[0]||CHARTS[0];
+  const showHalves=c.halves&&(!usingFonbet||allRows.some(r=>c.get(r,"1")!=null||c.get(r,"2")!=null));
   const tile=(k,f,dd=1,u="")=>`<div><div class="k">${k}</div><div class="val">${has(rows,f)?fmt(avg(rows,f),dd)+u:"–"}</div></div>`;
   main.innerHTML=`<button class="back" data-back>${BACK}Назад</button>
-  <div class="thead">${crest(id,1)}<div><h1>${tname(id)}</h1><p>${esc(comps.join(", "))}</p></div></div>
+  <div class="thead">${crest(id,1)}<div><h1>${tname(id)}</h1><p>${esc(comps.join(", "))}${usingFonbet?" · Football-Data.co.uk":""}</p></div></div>
   <div class="filter-row">${seg("per",PERIODS,period)}${seg("tf",[["all","Все"],["home","Дома"],["away","В гостях"]],tFilter)}<span class="muted">${rows.length} ${plural(rows.length,"матч","матча","матчей")} ${periodLbl()}</span></div>
   <div class="panel summary">
     <div><div class="k">Победы, ничьи, поражения</div><div class="val">${w} – ${d} – ${l}</div></div>
     <div><div class="k">Последние матчи</div><div class="chips">${last5.length?last5.map(r=>`<span class="chip ${r.res}" title="${esc(TEAMS[r.oppId].name)} ${r.gf}:${r.ga}">${RL[r.res]}</span>`).join(""):"–"}</div></div>
-    ${tile("Владение",r=>r.own.pos,0,"%")}
+    ${usingFonbet?"":tile("Владение",r=>r.own.pos,0,"%")}
   </div>
   <div class="panel chart-card" data-chart="${c.key}">
-    <div class="mtabs" role="tablist" aria-label="Показатель">${CHARTS.map(x=>`<button role="tab" data-metric="${x.key}" aria-selected="${x.key===c.key}" class="${x.key===c.key?"on":""}">${x.tab}</button>`).join("")}</div>
-    <div class="ch-head"><h3>${c.title}</h3>${c.halves?seg("half-"+c.key,[["m","Матч"],["1","1-й тайм"],["2","2-й тайм"]],tHalf[c.key]||"m",1):""}</div>
+    <div class="mtabs" role="tablist" aria-label="Показатель">${metrics.map(x=>`<button role="tab" data-metric="${x.key}" aria-selected="${x.key===c.key}" class="${x.key===c.key?"on":""}">${x.tab}</button>`).join("")}</div>
+    <div class="ch-head"><h3>${c.title}</h3>${showHalves?seg("half-"+c.key,[["m","Матч"],["1","1-й тайм"],["2","2-й тайм"]],tHalf[c.key]||"m",1):""}</div>
     <div class="chart-host"></div>
     <div class="ch-foot"><span class="hitrate"></span><span class="linectl">Линия<span class="stepper"><button data-line="${c.key}" data-d="-1" aria-label="Опустить линию">−</button><output></output><button data-line="${c.key}" data-d="1" aria-label="Поднять линию">+</button></span></span><button class="reset" data-reset="${c.key}" hidden>Сбросить масштаб</button></div>
   </div>

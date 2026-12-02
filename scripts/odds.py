@@ -12,6 +12,9 @@ import sys
 import urllib.request
 from datetime import datetime, timedelta, timezone
 
+from update import load_json
+from football_data import update_statistics
+
 URLS = "https://fon.bet/urls.json"
 FALLBACK_LINE = ["//line-lb51.bk6bba-resources.com", "//line-lb52.bk6bba-resources.ru"]
 HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124 Safari/537.36",
@@ -163,6 +166,8 @@ def main():
         json.dump({"updated": NOW.isoformat(timespec="seconds"), "bookmaker": BOOKMAKER, "fixtures": fixtures},
                   fh, ensure_ascii=False, separators=(",", ":"))
     os.replace(tmp, os.path.join(DATA, "odds.json"))
+    if load_json("meta.json", {}).get("calendarUnavailable"):
+        update_statistics(fixtures, NOW)
     by = {}
     for f in fixtures:
         by[f["c"]] = by.get(f["c"], 0) + 1
