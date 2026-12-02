@@ -494,6 +494,9 @@ def main():
     if not meta:
         print("Нет данных")
         return 0
+    if meta.get("calendarUnavailable"):
+        print("Календарь недоступен, пропускаем пересчёт")
+        return 0
     odds = odds or {"fixtures": []}
     T = Teams(db["matches"])
     core = set()

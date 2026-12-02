@@ -12,6 +12,7 @@ import re
 import sys
 import time
 import urllib.request
+from urllib.error import HTTPError
 from datetime import datetime, timedelta, timezone
 
 API = "https://www.fotmob.com/api/data"
@@ -70,7 +71,7 @@ def get(path, tries=3):
             with urllib.request.urlopen(req, timeout=40) as r:
                 return json.load(r)
         except Exception as e:  # noqa: BLE001
-            if i == tries - 1:
+            if i == tries - 1 or (isinstance(e, HTTPError) and e.code == 401):
                 raise
             print(f"  повтор {path}: {type(e).__name__}")
             time.sleep(3 * (i + 1))
@@ -244,14 +245,19 @@ def main():
     finished = []    # (code, fixture)
 
     source_names = {}
+    failed_calendars = []
     for code, (lid, title) in {**MAIN, **CUPS, **EXTRA}.items():
         print(f"{title}...")
         try:
             d = get(f"/leagues?id={lid}")
+            fixtures = (d.get("fixtures") or {}).get("allMatches")
+            if not isinstance(fixtures, list):
+                raise ValueError("В ответе нет календаря")
         except Exception as e:  # noqa: BLE001
             print(f"  не удалось загрузить: {type(e).__name__} {e}")
+            if code in MAIN:
+                failed_calendars.append(title)
             continue
-        fixtures = (d.get("fixtures") or {}).get("allMatches") or []
         for m in fixtures:
             for side in ("home", "away"):
                 t = m[side]
@@ -291,6 +297,11 @@ def main():
                     for row in rows:
                         table[str(row["id"])] = [row.get("idx"), row.get("pts"), row.get("played")]
             standings[code] = table
+
+    if failed_calendars:
+        print("::error::Не удалось обновить календарь: " + ", ".join(failed_calendars), file=sys.stderr)
+        save_json("meta.json", {"calendarUnavailable": True})
+        return 0
 
     # Чужие клубы еврокубков: берём их матчи со страницы команды (кэш в team_fx.json)
     euro_teams = set()

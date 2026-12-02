@@ -311,9 +311,13 @@ function side(s){
   return{g,g1,g2,xg,xg1,xg2,sot,sot1,sot2,c,c1,c2,y,y1,y2,f,f1,f2,o,o1,o2,pos,pos1,pos2};
 }
 function roundLabel(code,r){if(!r)return"";if(/^\d+$/.test(r))return code==="cl"||code==="el"?r+"-й игровой день":r+"-й тур";return r}
+let dataReady=false, dataError="";
 async function load(){
   const bust="?v="+Math.floor(Date.now()/6e5);
   const [meta,db]=await Promise.all([fetch("data/meta.json"+bust).then(r=>{if(!r.ok)throw new Error(r.status);return r.json()}),fetch("data/matches.json"+bust).then(r=>{if(!r.ok)throw new Error(r.status);return r.json()})]);
+  if(meta.calendarUnavailable||!Object.keys(meta.upcoming||{}).length){
+    throw new Error("Источник расписания недоступен. Матчи появятся после успешного обновления.");
+  }
   UPDATED=meta.updated;ORDER=meta.order;
   for(const c in meta.comps)COMPS[c]={name:meta.comps[c],color:COLORS[c]||"#888"};
   const leagueOf={};
@@ -771,6 +775,12 @@ let route="";
 function render(){
   const h=location.hash||"#/";route=h;
   document.querySelectorAll(".tabs a").forEach(a=>a.classList.toggle("on",(a.dataset.tab==="fav"&&h==="#/fav")||(a.dataset.tab==="bets"&&h==="#/bets")||(a.dataset.tab==="track"&&h==="#/track")||(a.dataset.tab==="list"&&(h==="#/"||h==="#"))));
+  if(!dataReady && h!=="#/track"){
+    main.innerHTML=dataError
+      ? `<div class="fav-empty" role="alert"><b>Не удалось загрузить матчи</b>${esc(dataError)}</div>`
+      : '<p class="muted">Загружаю данные…</p>';
+    return;
+  }
   updateFavCount();
   let mm;
   if(h==="#/fav")renderFav();
@@ -836,7 +846,10 @@ document.addEventListener("click",e=>{if(!e.target.closest(".search"))res.hidden
 
 lastRoute=location.hash||"#/";
 main.innerHTML='<p class="muted">Загружаю данные…</p>';
-load().then(render).catch(e=>{main.innerHTML=`<div class="fav-empty"><b>Не удалось загрузить данные</b>Обнови страницу через минуту. Если не помогает, данные ещё не собраны: подожди ближайшего обновления. (${esc(e.message)})</div>`});
+load().then(()=>{dataReady=true;render()}).catch(e=>{
+  dataError=e.message.startsWith("Источник расписания")?e.message:"Не удалось получить данные сайта. Попробуй обновить страницу.";
+  render();
+});
 })();
 </script>
 </body>
