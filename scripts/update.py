@@ -233,6 +233,13 @@ def round_label(code, rnd, round_name):
 # ---------- основной процесс ----------
 
 def main():
+    if key := os.environ.get("PITCHAPI_API_KEY"):
+        import pitch
+
+        try:
+            return pitch.run(key, sys.modules[__name__])
+        except (OSError, KeyError, ValueError) as error:
+            print(f"::warning::PitchAPI недоступен: {type(error).__name__} {error}", file=sys.stderr)
     db = load_json("matches.json", {"matches": []})
     known = {str(m["id"]): m for m in db["matches"]}
     cutoff = NOW - timedelta(days=KEEP_DAYS)

@@ -311,7 +311,7 @@ function side(s){
   return{g,g1,g2,xg,xg1,xg2,sot,sot1,sot2,c,c1,c2,y,y1,y2,f,f1,f2,o,o1,o2,pos,pos1,pos2};
 }
 function roundLabel(code,r){if(!r)return"";if(/^\d+$/.test(r))return code==="cl"||code==="el"?r+"-й игровой день":r+"-й тур";return r}
-let dataReady=false, dataError="", usingFonbet=false;
+let dataReady=false, dataError="", usingFonbet=false, calendarSource="FotMob";
 const FONBET_MAX_AGE=6*60*60*1000;
 const FONBET_COMPS={pl:"АПЛ",ll:"Ла Лига",sa:"Серия А",bl:"Бундеслига",l1:"Лига 1",pt:"Португалия",cl:"Лига чемпионов",el:"Лига Европы",efl:"Кубок английской лиги",nl:"Лига наций"};
 function getData(file){
@@ -371,10 +371,11 @@ async function load(){
     throw new Error("Источник расписания недоступен. Матчи появятся после успешного обновления.");
   }
   UPDATED=meta.updated;ORDER=meta.order;
+  calendarSource=meta.source||"FotMob";
   for(const c in meta.comps)COMPS[c]={name:meta.comps[c],color:COLORS[c]||"#888"};
   const leagueOf={};
   for(const c of ["pl","ll","sa","bl","l1","pt","cl","el","nl","nlb","nlc","nld"])for(const id in (meta.standings[c]||{}))if(!leagueOf[id])leagueOf[id]=c;
-  for(const id in meta.teams){const t=meta.teams[id];TEAMS[id]={id,name:t.name,league:leagueOf[id]||null,color:`hsl(${hash(t.name)%360} 45% 40%)`,ini:initials(t.name)}}
+  for(const id in meta.teams){const t=meta.teams[id];TEAMS[id]={id,name:t.name,image:t.image,league:leagueOf[id]||null,color:`hsl(${hash(t.name)%360} 45% 40%)`,ini:initials(t.name)}}
   for(const c in meta.standings){STANDINGS[c]={};for(const id in meta.standings[c]){const[pos,pts,pl]=meta.standings[c][id];STANDINGS[c][id]={pos,pts,played:pl}}}
   MATCHES=db.matches.filter(m=>TEAMS[m.h]&&TEAMS[m.a]).map(m=>{
     const st=m.s?{h:side(m.s.h),a:side(m.s.a)}:{h:{g:m.score?m.score[0]:null},a:{g:m.score?m.score[1]:null}};
@@ -421,7 +422,11 @@ function updateFavCount(){cleanFavs();const el=document.getElementById("favCount
 /* ---------- rendering ---------- */
 const main=document.getElementById("main");
 const openComps=new Set();
-const crest=(id,lg)=>{const t=TEAMS[id];return`<span class="crest${lg?" lg":""}" style="--tc:${t.color}" aria-hidden="true">${esc(t.ini)}${usingFonbet?"":`<img src="https://images.fotmob.com/image_resources/logo/teamlogo/${esc(id)}${lg?"":"_small"}.png" alt="" loading="lazy" onload="this.classList.add('ok')" onerror="this.remove()">`}</span>`};
+const crest=(id,lg)=>{
+  const t=TEAMS[id];
+  const image=t.image?.startsWith("https://")?t.image:/^\d+$/.test(id)?`https://images.fotmob.com/image_resources/logo/teamlogo/${id}${lg?"":"_small"}.png`:"";
+  return `<span class="crest${lg?" lg":""}" style="--tc:${t.color}" aria-hidden="true">${esc(t.ini)}${image?`<img src="${esc(image)}" alt="" loading="lazy" onload="this.classList.add('ok')" onerror="this.remove()">`:""}</span>`;
+};
 const tname=id=>esc(TEAMS[id].name);
 const starBtn=id=>`<button class="star" data-star="${id}" aria-pressed="${favs.includes(id)}" aria-label="${favs.includes(id)?"Убрать из избранного":"Добавить в избранное"}">${STAR}</button>`;
 const seg=(name,opts,val,sm)=>`<div class="seg${sm?" sm":""}" role="group">${opts.map(([v,l])=>`<button data-seg="${name}" data-val="${v}" class="${v===val?"on":""}" aria-pressed="${v===val}">${l}</button>`).join("")}</div>`;
@@ -449,7 +454,7 @@ function renderList(){
     return`<section class="comp${open?" open":""}" style="--c:${COMPS[c].color}">
       <button class="comp-head" data-toggle="${c}" aria-expanded="${open}"><span class="comp-name">${esc(COMPS[c].name)}</span>${CHEV}</button>
       ${open?`<div class="comp-body">${list.length?byDay(list):'<p class="empty-note">Все матчи тура сыграны, скоро появится следующий.</p>'}</div>`:""}
-    </section>`}).join("")+(order.length?"":'<p class="empty-note">В линии сейчас нет ближайших матчей.</p>')+`<p class="demo">Данные обновлены ${UPDATED?new Date(UPDATED).toLocaleString("ru-RU",{day:"numeric",month:"long",hour:"2-digit",minute:"2-digit"}):"–"}. Источник: ${usingFonbet?"Фонбет":"FotMob"}.</p>`;
+    </section>`}).join("")+(order.length?"":'<p class="empty-note">В линии сейчас нет ближайших матчей.</p>')+`<p class="demo">Данные обновлены ${UPDATED?new Date(UPDATED).toLocaleString("ru-RU",{day:"numeric",month:"long",hour:"2-digit",minute:"2-digit"}):"–"}. Источник: ${usingFonbet?"Фонбет":esc(calendarSource)}.</p>`;
 }
 function renderFav(){
   cleanFavs();
